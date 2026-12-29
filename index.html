@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quanta: Ecos da Forja — TCG Elemental</title>
+  <meta name="description" content="TCG estratégico elemental no navegador com 24 criaturas mitológicas ilustradas, Síntese na mão, Clima Compartilhado, Ecos, Campanha PvE e Deckbuilder." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Crimson+Pro:wght@600;700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./src/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-emblem">⚜️</div>
+      <div>
+        <div class="brand-title">QUANTA: ECOS DA FORJA</div>
+        <span class="brand-sub">TCG Mitológico Elemental</span>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" aria-label="Navegação principal">
+      <button class="nav-btn active" data-tab="arena">⚔️ Arena</button>
+      <button class="nav-btn" data-tab="campaign">👑 Campanha</button>
+      <button class="nav-btn" data-tab="deckbuilder">🃏 Deckbuilder</button>
+      <button class="nav-btn" data-tab="gallery">🖼️ Galeria & Slicer</button>
+      <button class="nav-btn" data-tab="rules">📖 Regras</button>
+    </nav>
+
+    <div class="topbar-right">
+      <div class="pill-stat" title="Eletros ganhos em duelos para forjar Upgrades na Campanha">
+        ⚡ <span id="topbar-eletros">100</span> Eletros
+      </div>
+      <button class="icon-btn" id="btn-toggle-sound" title="Ativar / Silenciar áudio">🔊</button>
+    </div>
+  </header>
+
+  <main class="app-main">
+    <section id="view-arena" class="app-view"></section>
+    <section id="view-campaign" class="app-view hidden"></section>
+    <section id="view-deckbuilder" class="app-view hidden"></section>
+    <section id="view-gallery" class="app-view hidden"></section>
+    <section id="view-rules" class="app-view hidden"></section>
+  </main>
+
+  <div id="fx-layer" class="fx-layer" aria-live="polite"></div>
+  <div id="modal-root"></div>
+
+  <script type="module" src="./src/ui/main.js"></script>
+</body>
+</html>
