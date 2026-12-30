@@ -1,47 +1,24 @@
-# ⚔️ Quanta: Ecos da Forja
+# ⚔️ Quanta: Ecos da Forja v2.0
 
-Um **Trading Card Game (TCG) Estratégico Elemental** 100% jogável no navegador, inspirado em *Elements the Game*, com 24 cartas mitológicas ilustradas, 3 fusões lendárias de Síntese, 6 Ecos (armadilhas ocultas), sistema de Clima Compartilhado, Campanha PvE com 6 Chefes Elementais, Deckbuilder e Galeria/Recortador de Folha 3×8.
+Um **Trading Card Game (TCG) Estratégico Elemental** 100% jogável no navegador, combinando a economia de Pilares de *Elements the Game* com a filosofia de *Color Pie* e arquétipos de *Magic: The Gathering* — agora expandido para **15 Elementos, 72 Cartas ilustradas e 8 Reações de Clima Compartilhado**!
 
 ## 🎮 Jogar Online
-Após a ativação do GitHub Pages, o jogo fica disponível diretamente no navegador sem instalação.
+👉 **https://nilos-456.github.io/quanta-ecos-da-forja/**
 
-## ✨ Destaques e Mecânicas
-- **6 Elementos & Economia de Pilares:** Fogo 🔥, Água 💧, Terra 🪨, Ar 🌪️, Luz ✨ e Trevas 🌑.
-- **Sacrifício de Pilar (Anti-Mana Screw):** 1x por turno, converta qualquer carta da mão em `+1 Pilar` do elemento dela.
-- **Reações de Clima Compartilhado (2 turnos):**
-  - `Fogo + Água → Vapor` (`-1 ATQ` global e bloqueia cura)
-  - `Água + Ar → Tempestade` (`+1 Quanta` extra nos Pilares de Água e Ar)
-  - `Luz + Trevas → Eclipse` (`-1 custo` mín. 1 e pausa *Muralha* / *Égide*)
-- **Síntese / Fusão na Mão:** Combine pares lendários diretamente da mão (`Golem de Magma`, `Leviatã Celeste`, `Serafim do Eclipse`).
-- **Ecos (Armadilhas Ocultas):** Slot secreto disparado automaticamente em ações do oponente.
-- **Fadiga do Pilar & Convergência:** Acima de 6 Pilares do mesmo elemento causa `1 de dano/turno` por excedente; atingir `25+ Quanta` em um elemento por 2 turnos seguidos vence por **Convergência**.
-- **Campanha PvE & Forja de Upgrades:** Derrote os 6 Chefes Elementais, ganhe *Eletros* e fortaleça suas cartas.
-- **Deckbuilder (30–35 cartas):** Monte e salve decks personalizados em `localStorage`.
-- **Galeria & Slicer 3×8:** Explore todas as cartas, configure URL remota (jsDelivr/GitHub) ou recorte novas folhas 3×8 direto no navegador.
-- **Áudio Procedural (Web Audio API):** Efeitos sonoros sintetizados em tempo real sem dependências externas.
-
-## 🗂️ Estrutura do Projeto
-```text
-├── index.html                  # Entrada principal do jogo
-├── ANTIGRAVITY_BLUEPRINT.md    # Especificação técnica completa
-├── docs/
-│   ├── GDD.md                  # Game Design Document
-│   └── PROMPTS_ARTE.md         # Guia de direção de arte e prompts
-├── assets/cards/               # 24 cartas mitológicas + 3 cartas de Síntese
-└── src/
-    ├── styles.css              # Design system e animações
-    ├── data/cards.js           # Banco de cartas, receitas, Ecos e chefes
-    ├── engine/                 # Motor de jogo, IA tática e áudio Web Audio
-    └── ui/                     # Renderização de cartas, arena, campanha, deckbuilder e galeria
-```
+## ✨ Novidades da v2.0 (Expansão Vida, Morte & 7 Pecados Capitais)
+- **15 Elementos Jogáveis:**
+  - **6 Base:** Fogo 🔥, Água 💧, Terra 🪨, Ar 🌪️, Luz ✨, Trevas 🌑
+  - **9 Expansão MTG:** Vida 🌿, Morte 💀, Ira 💢, Ganância 💰, Inveja 🐍, Preguiça 🦥, Gula 🍖, Luxúria 🥀, Soberba 👑
+- **72 Cartas com Arte Individual (`assets/cards/*.png`):**
+  - 24 Mitológicas Base + 3 Sínteses Lendárias
+  - 45 Cartas da Expansão (9 Pilares Utilitários, 9 Criaturas Táticas, 9 Criaturas Lendárias, 9 Feitiços e 9 Permanentes/Ecos)
+- **8 Climas Compartilhados (2 turnos):** *Vapor*, *Tempestade*, *Eclipse*, *Ciclo Espectral*, *Febre do Ouro*, *Obsessão*, *Letargia Devoradora* e *Tirania Imortal*.
+- **Novas Mecânicas:** **Mulligan Turno 1**, **Permanentes** em campo, **Feitiços**, **Florescimento**, **Renascimento**, **Exumar**, **Toque da Morte**, **Fúria**, **Tributo & Ataque Duplo**, **Espelhar**, **Torpor & Defensor**, **Devorar**, **Sedução (Controle por 1 turno)** e **Supremacia / Soberano**.
+- **6 Decks Prontos de Arquétipos + Deckbuilder (30–35 cartas)** e **Campanha PvE com 7 Chefes** + **Forja de Upgrades**.
+- **Recortador Pro (`recortador_cartas.html`):** Utilitário visual para folhas `3×8` e `3×3`.
 
 ## 🚀 Executar Localmente
-Como o projeto utiliza ES Modules nativos, sirva a pasta raiz com qualquer servidor estático:
-
 ```bash
 npx serve .
-# ou
-python -m http.server 8080
 ```
-
-Abra `http://localhost:8080` no navegador.
+Abra `http://localhost:3000` no navegador.

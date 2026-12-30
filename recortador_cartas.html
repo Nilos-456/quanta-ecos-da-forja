@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Recortador de Folhas 3×8 & 3×3 — Quanta: Ecos da Forja</title>
+  <link rel="stylesheet" href="./src/styles.css" />
+  <style>
+    .slicer-wrap { max-width: 1180px; margin: 24px auto; padding: 0 16px; }
+    .controls-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 14px 0; }
+    .preview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 16px; }
+    .slice-card { background: rgba(19,23,36,0.9); border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 8px; text-align: center; }
+    .slice-card img { width: 100%; border-radius: 6px; margin-bottom: 6px; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-emblem">✂️</div>
+      <div>
+        <div class="brand-title">RECORTADOR DE CARTAS (3×8 & 3×3)</div>
+        <span class="brand-sub">Quanta: Ecos da Forja v2.0</span>
+      </div>
+    </div>
+    <a href="./index.html" class="btn btn-gold btn-sm">⚔️ Voltar ao Jogo</a>
+  </header>
+
+  <main class="slicer-wrap">
+    <div class="panel-card">
+      <h2 class="section-title" style="margin-bottom:6px;">Carregar Folha e Ajustar Coordenadas</h2>
+      <p style="font-size:0.84rem; color:#9ca3af; margin-bottom:12px;">
+        Recorte qualquer folha <code>3×8</code> (24 cartas base) ou <code>3×3</code> (9 cartas da expansão), salve direto no cache do jogo ou baixe os PNGs individuais.
+      </p>
+
+      <div class="controls-grid">
+        <div>
+          <label style="font-size:0.75rem; color:#fde68a;">Preset da Folha</label>
+          <select id="preset" class="input-field">
+            <option value="3x8">Base 3×8 (24 cartas)</option>
+            <option value="expansao_lendarias_3x3">Expansão 3×3 — 9 Lendárias</option>
+            <option value="expansao_pilares_3x3">Expansão 3×3 — 9 Pilares</option>
+            <option value="expansao_taticas_3x3">Expansão 3×3 — 9 Criaturas Táticas</option>
+            <option value="expansao_feiticos_3x3">Expansão 3×3 — 9 Feitiços</option>
+            <option value="expansao_rel_ecos_3x3">Expansão 3×3 — 9 Permanentes & Ecos</option>
+          </select>
+        </div>
+        <div>
+          <label style="font-size:0.75rem; color:#fde68a;">Arquivo de Imagem</label>
+          <input type="file" id="fileInput" accept="image/*" class="input-field" />
+        </div>
+        <div><label style="font-size:0.75rem;">gridLeft</label><input type="number" step="0.005" id="gL" value="0.0175" class="input-field" /></div>
+        <div><label style="font-size:0.75rem;">gridRight</label><input type="number" step="0.005" id="gR" value="0.9825" class="input-field" /></div>
+        <div><label style="font-size:0.75rem;">gridTop</label><input type="number" step="0.005" id="gT" value="0.106" class="input-field" /></div>
+        <div><label style="font-size:0.75rem;">gridBottom</label><input type="number" step="0.005" id="gB" value="0.982" class="input-field" /></div>
+      </div>
+
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <button class="btn btn-gold" id="btnRun">✂️ Recortar & Visualizar</button>
+        <button class="btn btn-primary" id="btnSaveCache" disabled>💾 Salvar no Cache do Jogo</button>
+        <span id="status" style="align-self:center; font-size:0.84rem; color:#fde68a;"></span>
+      </div>
+    </div>
+
+    <div id="previewGrid" class="preview-grid"></div>
+  </main>
+
+  <script type="module">
+    import { MYTHOLOGICAL_24, EXPANSION_CARDS, saveCroppedArtToCache } from './src/data/cards.js';
+
+    const presetEl = document.getElementById('preset');
+    const gL = document.getElementById('gL');
+    const gR = document.getElementById('gR');
+    const gT = document.getElementById('gT');
+    const gB = document.getElementById('gB');
+    const fileInput = document.getElementById('fileInput');
+    const previewGrid = document.getElementById('previewGrid');
+    const statusEl = document.getElementById('status');
+    const btnSaveCache = document.getElementById('btnSaveCache');
+
+    let lastResults = [];
+
+    presetEl.addEventListener('change', () => {
+      if (presetEl.value === '3x8') {
+        gL.value = 0.0175; gR.value = 0.9825; gT.value = 0.106; gB.value = 0.982;
+      } else if (presetEl.value === 'expansao_lendarias_3x3') {
+        gL.value = 0.075; gR.value = 0.925; gT.value = 0.135; gB.value = 0.965;
+      } else {
+        gL.value = 0.0; gR.value = 1.0; gT.value = 0.0; gB.value = 1.0;
+      }
+    });
+
+    document.getElementById('btnRun').addEventListener('click', () => {
+      const file = fileInput.files?.[0];
+      if (!file) { statusEl.textContent = '⚠️ Escolha uma imagem primeiro.'; return; }
+
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          const W = img.naturalWidth, H = img.naturalHeight;
+          const L = parseFloat(gL.value), R = parseFloat(gR.value), T = parseFloat(gT.value), B = parseFloat(gB.value);
+          const mode = presetEl.value;
+          const is3x8 = mode === '3x8';
+          const cols = is3x8 ? 8 : 3;
+          const rows = 3;
+          const cellW = (R - L) / cols;
+          const cellH = (B - T) / rows;
+
+          const cards = is3x8 ? MYTHOLOGICAL_24 : EXPANSION_CARDS.filter((c) => c.sheet === mode);
+          const canvas = document.createElement('canvas');
+          canvas.width = is3x8 ? 420 : (mode === 'expansao_lendarias_3x3' ? 372 : 340);
+          canvas.height = is3x8 ? 588 : (mode === 'expansao_lendarias_3x3' ? 530 : 340);
+          const ctx = canvas.getContext('2d');
+
+          previewGrid.innerHTML = '';
+          lastResults = [];
+
+          for (const card of cards) {
+            const [r, c] = is3x8 ? card.grid : card.grid3x3;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, (L + c * cellW) * W, (T + r * cellH) * H, cellW * W, cellH * H, 0, 0, canvas.width, canvas.height);
+            const dataUrl = canvas.toDataURL('image/png');
+            lastResults.push({ id: card.id, name: card.name, dataUrl });
+
+            const div = document.createElement('div');
+            div.className = 'slice-card';
+            div.innerHTML = `
+              <img src="${dataUrl}" alt="${card.name}" />
+              <div style="font-size:0.75rem; font-weight:700; color:#fde68a;">${card.name}</div>
+              <div style="font-size:0.7rem; color:#9ca3af; margin-bottom:5px;">${card.id}.png</div>
+              <a href="${dataUrl}" download="${card.id}.png" class="btn btn-ghost btn-sm" style="width:100%;">⬇️ Baixar PNG</a>
+            `;
+            previewGrid.appendChild(div);
+          }
+
+          btnSaveCache.disabled = false;
+          statusEl.textContent = `✅ ${lastResults.length} cartas recortadas (${W}×${H}).`;
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    btnSaveCache.addEventListener('click', () => {
+      for (const r of lastResults) saveCroppedArtToCache(r.id, r.dataUrl);
+      statusEl.textContent = `💾 ${lastResults.length} cartas salvas no cache do jogo!`;
+    });
+  </script>
+</body>
+</html>

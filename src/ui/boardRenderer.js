@@ -1,8 +1,9 @@
 // ============================================================================
-// Quanta: Ecos da Forja — Arena de Duelo (UI Interativa & Combate)
+// Quanta: Ecos da Forja v2.0 — Arena de Duelo (15 Elementos, 8 Climas, Mulligan)
 // ============================================================================
 import {
   CARDS_DB,
+  DECK_PRESETS,
   ELEMENT_ORDER,
   ELEMENTS,
   SYNTHESIS_CARDS,
@@ -10,6 +11,7 @@ import {
   createDefaultDeck,
   loadActiveDeck,
   loadProgress,
+  saveActiveDeck,
   saveProgress
 } from '../data/cards.js';
 import {
@@ -23,28 +25,32 @@ import { runEnemyTurn } from '../engine/ai.js';
 import { sound } from '../engine/audio.js';
 import { createCardElement, openCardInspectModal } from './cardRenderer.js';
 
+const WEATHER_CLASSES = Object.keys(WEATHERS).map((k) => `weather-${k}`);
+
 export class ArenaController {
   constructor({ onProgressChange = () => {} } = {}) {
     this.onProgressChange = onProgressChange;
     this.engine = null;
     this.currentBoss = null;
-    this.selectedHandUid = null;
     this.selectedAttackerUid = null;
     this.sacrificeMode = false;
+    this.mulliganMode = false;
+    this.mulliganSelected = new Set();
     this.enemyBusy = false;
     this.rewardGranted = false;
   }
 
   startMatch({ boss = null, playerDeck = null, enemyDeck = null } = {}) {
     this.currentBoss = boss;
-    this.selectedHandUid = null;
     this.selectedAttackerUid = null;
     this.sacrificeMode = false;
+    this.mulliganMode = false;
+    this.mulliganSelected.clear();
     this.enemyBusy = false;
     this.rewardGranted = false;
 
     const pDeck = playerDeck || loadActiveDeck();
-    const eDeck = enemyDeck || (boss ? boss.deck : createDefaultDeck());
+    const eDeck = enemyDeck || (boss ? boss.deck : this.pickRandomOpponentDeck());
 
     this.engine = new GameEngine({
       playerDeck: pDeck,
@@ -57,10 +63,13 @@ export class ArenaController {
     this.render();
   }
 
+  pickRandomOpponentDeck() {
+    const pick = DECK_PRESETS[Math.floor(Math.random() * DECK_PRESETS.length)];
+    return pick ? pick.cards : createDefaultDeck();
+  }
+
   ensureMatch() {
-    if (!this.engine) {
-      this.startMatch();
-    }
+    if (!this.engine) this.startMatch();
   }
 
   handleEngineEvent(ev) {
@@ -71,6 +80,10 @@ export class ArenaController {
         break;
       case 'summon':
         sound.playSummon();
+        break;
+      case 'permanent':
+        sound.playAbility();
+        this.showToast(`🏛️ Permanente: ${ev.card.name}`, 'weather');
         break;
       case 'attack':
         sound.playAttack();
@@ -99,9 +112,7 @@ export class ArenaController {
       case 'echoSet':
       case 'echoTrigger':
         sound.playEcho();
-        if (ev.type === 'echoTrigger') {
-          this.showToast(`🔮 ECO: ${ev.card.name}!`, 'weather');
-        }
+        if (ev.type === 'echoTrigger') this.showToast(`🔮 ECO: ${ev.card.name}!`, 'weather');
         break;
       case 'turnStart':
         sound.playTurn();
@@ -121,7 +132,7 @@ export class ArenaController {
       if (winner === 'player') {
         sound.playVictory();
         prog.wins += 1;
-        reward = this.currentBoss ? this.currentBoss.rewardEletros : 60;
+        reward = this.currentBoss ? this.currentBoss.rewardEletros : 75;
         prog.eletros += reward;
         if (this.currentBoss && !prog.defeatedBosses.includes(this.currentBoss.id)) {
           prog.defeatedBosses.push(this.currentBoss.id);
@@ -129,7 +140,7 @@ export class ArenaController {
       } else {
         sound.playDefeat();
         prog.losses += 1;
-        reward = 15; // recompensa de consolação
+        reward = 20;
         prog.eletros += reward;
       }
       saveProgress(prog);
@@ -150,9 +161,21 @@ export class ArenaController {
   }
 
   updateWeatherBodyClass() {
-    document.body.classList.remove('weather-vapor', 'weather-tempestade', 'weather-eclipse');
+    document.body.classList.remove(...WEATHER_CLASSES);
     const w = this.engine?.state.weather;
     if (w) document.body.classList.add(`weather-${w.id}`);
+  }
+
+  getVisibleElementsForSide(s) {
+    const set = new Set(this.engine.state.activeElements || []);
+    for (const el of ELEMENT_ORDER) {
+      if ((s.quanta[el] || 0) > 0 || (s.pillars[el] || 0) > 0) set.add(el);
+    }
+    for (const h of s.hand) {
+      const c = CARDS_DB[h.cardId];
+      if (c && ELEMENT_ORDER.includes(c.element)) set.add(c.element);
+    }
+    return ELEMENT_ORDER.filter((el) => set.has(el));
   }
 
   render() {
@@ -166,8 +189,7 @@ export class ArenaController {
     const isPlayerTurn = st.activeSide === 'player' && !st.winner && !this.enemyBusy;
     const availableSynth = isPlayerTurn ? this.engine.getAvailableSyntheses('player') : [];
     const synthIngredientIds = new Set(availableSynth.flatMap((s) => s.ingredients));
-
-    const readyAttackers = player.board.filter((c) => c.canAttack && !c.hasAttacked && !c.summoningSick);
+    const readyAttackers = player.board.filter((c) => this.engine.canCreatureAttackNow('player', c));
 
     container.innerHTML = `
       <div class="arena-grid">
@@ -211,6 +233,12 @@ export class ArenaController {
           <!-- ACTION TOOLBAR -->
           <div class="action-toolbar">
             <div class="action-group">
+              ${st.mulliganAvailable && isPlayerTurn ? `
+                <button class="btn ${this.mulliganMode ? 'btn-primary' : 'btn-ghost'}" id="btn-mulligan-toggle">
+                  🔄 ${this.mulliganMode ? `Confirmar Mulligan (${this.mulliganSelected.size}/2)` : 'Mulligan T1 (até 2)'}
+                </button>
+              ` : ''}
+
               <button class="btn ${this.sacrificeMode ? 'btn-danger' : 'btn-ghost'}" id="btn-sacrifice-mode"
                 ${!isPlayerTurn || player.sacrificedThisTurn || player.hand.length === 0 ? 'disabled' : ''}>
                 🔥 ${this.sacrificeMode ? 'Cancelar Sacrifício' : (player.sacrificedThisTurn ? 'Sacrifício Usado' : 'Sacrificar → +1 Pilar')}
@@ -221,21 +249,23 @@ export class ArenaController {
                   ⚜️ Síntese Disponível (${availableSynth.length})
                 </button>
               ` : `
-                <button class="btn btn-ghost" id="btn-open-synth" title="Ver receitas de Síntese na mão">
-                  ⚜️ Receitas de Síntese
-                </button>
+                <button class="btn btn-ghost" id="btn-open-synth">⚜️ Sínteses</button>
               `}
 
               ${this.selectedAttackerUid ? `
-                <button class="btn btn-danger" id="btn-attack-hero-bar">🎯 Atacar Herói Inimigo</button>
-                <button class="btn btn-ghost btn-sm" id="btn-cancel-attack">Cancelar Alvo</button>
+                <button class="btn btn-danger" id="btn-attack-hero-bar">🎯 Atacar Herói</button>
+                <button class="btn btn-ghost btn-sm" id="btn-cancel-attack">Cancelar</button>
               ` : ''}
             </div>
 
             <div class="action-group">
+              <select id="quick-deck-select" class="input-field" style="width:auto; padding:6px 10px; font-size:0.78rem;" title="Trocar arquétipo de deck e iniciar novo duelo">
+                <option value="">🎴 Trocar Arquétipo...</option>
+                ${DECK_PRESETS.map((p) => `<option value="${p.id}">${p.name}</option>`).join('')}
+              </select>
               <button class="btn btn-ghost btn-sm" id="btn-restart-duel">🔄 Novo Duelo</button>
               <button class="btn btn-gold" id="btn-end-turn" ${!isPlayerTurn ? 'disabled' : ''}>
-                ${readyAttackers.length > 0 ? `⚔️ Atacar (${readyAttackers.length}) & Encerrar Turno` : '⏭️ Encerrar Turno'}
+                ${readyAttackers.length > 0 ? `⚔️ Atacar (${readyAttackers.length}) & Encerrar` : '⏭️ Encerrar Turno'}
               </button>
             </div>
           </div>
@@ -244,11 +274,13 @@ export class ArenaController {
           <div class="hand-zone">
             <div class="hand-header">
               <span>
-                ${this.sacrificeMode
-                  ? '<b style="color:#fb923c;">🔥 MODO SACRIFÍCIO:</b> Clique em qualquer carta da mão para convertê-la em +1 Pilar do seu elemento.'
-                  : '<b>Sua Mão</b> — Clique em uma carta para jogar (ou clique direito / 🔍 para inspecionar).'}
+                ${this.mulliganMode
+                  ? '<b style="color:#38bdf8;">🔄 MODO MULLIGAN:</b> Selecione até 2 cartas para trocar e clique em Confirmar Mulligan.'
+                  : this.sacrificeMode
+                    ? '<b style="color:#fb923c;">🔥 MODO SACRIFÍCIO:</b> Clique em uma carta da mão para convertê-la em +1 Pilar.'
+                    : '<b>Sua Mão</b> — Clique para jogar (botão direito / 🔍 inspeciona).'}
               </span>
-              <span>${st.lastPlayedElement ? `Último elemento: ${ELEMENTS[st.lastPlayedElement].icon} ${ELEMENTS[st.lastPlayedElement].name}` : 'Jogue elementos em sequência para alterar o Clima'}</span>
+              <span>${st.lastPlayedElement ? `Último elemento: ${ELEMENTS[st.lastPlayedElement].icon} ${ELEMENTS[st.lastPlayedElement].name}` : 'Combine elementos em sequência para alterar o Clima'}</span>
             </div>
             <div class="hand-cards" id="player-hand-cards"></div>
           </div>
@@ -264,6 +296,14 @@ export class ArenaController {
             <div class="combat-log" id="combat-log">
               ${st.log.map((l) => `<div class="log-entry ${l.kind}">[T${l.turn}] ${l.text}</div>`).join('')}
             </div>
+          </div>
+
+          <div class="panel-card" style="font-size:0.73rem; color:#cbd5e1; line-height:1.45;">
+            <div class="panel-title"><span>🌦️ 8 Reações de Clima (2t)</span></div>
+            ${Object.values(WEATHERS).map((w) => {
+              const active = st.weather?.id === w.id;
+              return `<div style="margin-bottom:3px; ${active ? 'color:#fde68a; font-weight:700;' : ''}">${w.icon} <b>${w.name}</b> (${ELEMENTS[w.combo[0]].icon}+${ELEMENTS[w.combo[1]].icon}): ${w.desc}</div>`;
+            }).join('')}
           </div>
 
           <div class="panel-card">
@@ -282,13 +322,6 @@ export class ArenaController {
                 </div>
               `;
             }).join('')}
-          </div>
-
-          <div class="panel-card" style="font-size:0.75rem; color:#cbd5e1; line-height:1.45;">
-            <div class="panel-title"><span>🌦️ Reações de Clima (2 turnos)</span></div>
-            <div>🔥+💧 <b>Vapor:</b> -1 ATQ global, sem cura.</div>
-            <div>💧+🌪️ <b>Tempestade:</b> +1 Quanta em Pilares 💧/🌪️.</div>
-            <div>✨+🌑 <b>Eclipse:</b> -1 custo Ecos/Ativas; pausa Muralha/Égide.</div>
           </div>
         </aside>
       </div>
@@ -316,20 +349,27 @@ export class ArenaController {
           <div class="hp-bar-text">${s.hp} / ${s.maxHp} HP</div>
         </div>
         <div class="hero-badges">
-          ${s.burn > 0 ? `<span class="mini-badge burn" title="Dano contínuo no início do turno">🔥 Queimadura ${s.burn}</span>` : ''}
-          ${muralha > 0 ? `<span class="mini-badge muralha" title="Reduz dano recebido">🪨 Muralha ${muralha}</span>` : ''}
-          ${egide.absorb > 0 ? `<span class="mini-badge egide" title="Absorve dano e reflete ${egide.reflect}">✨ Égide ${egide.absorb}</span>` : ''}
-          ${isEclipse && (s.board.some((c) => c.muralha > 0 || c.egide > 0)) ? `<span class="mini-badge" style="color:#d8b4fe;">🌘 Defesas Pausadas</span>` : ''}
-          ${s.echo ? `<span class="mini-badge echo" title="${side === 'player' ? echoCard.effect : 'Armadilha oculta do oponente'}">🔮 ${side === 'player' ? echoCard.name : 'Eco Oculto'}</span>` : ''}
+          ${s.burn > 0 ? `<span class="mini-badge burn">🔥 Queimadura ${s.burn}</span>` : ''}
+          ${muralha > 0 ? `<span class="mini-badge muralha">🪨 Muralha ${muralha}</span>` : ''}
+          ${egide.absorb > 0 ? `<span class="mini-badge egide">✨ Égide ${egide.absorb}</span>` : ''}
+          ${s.taxThisTurn > 0 ? `<span class="mini-badge burn">💰 Imposto +${s.taxThisTurn}</span>` : ''}
+          ${isEclipse && s.board.some((c) => c.muralha > 0 || c.egide > 0) ? `<span class="mini-badge" style="color:#d8b4fe;">🌘 Defesas Pausadas</span>` : ''}
+          ${s.echo ? `<span class="mini-badge echo" title="${side === 'player' ? echoCard.effect : 'Eco oculto do oponente'}">🔮 ${side === 'player' ? echoCard.name : 'Eco Oculto'}</span>` : ''}
         </div>
+        ${s.permanents.length > 0 ? `
+          <div class="perm-strip">
+            ${s.permanents.map((p) => `<button class="perm-pill" data-inspect-perm="${p.cardId}" title="${CARDS_DB[p.cardId]?.effect}">🏛️ ${ELEMENTS[p.element].icon} ${p.name}</button>`).join('')}
+          </div>
+        ` : ''}
       </div>
     `;
   }
 
   renderQuantaStrip(s) {
+    const visibleEls = this.getVisibleElementsForSide(s);
     return `
       <div class="quanta-strip">
-        ${ELEMENT_ORDER.map((el) => {
+        ${visibleEls.map((el) => {
           const info = ELEMENTS[el];
           const q = s.quanta[el] || 0;
           const p = s.pillars[el] || 0;
@@ -337,7 +377,7 @@ export class ArenaController {
           const conv = q >= CONVERGENCE_THRESHOLD;
           return `
             <div class="quanta-cell ${fatigue ? 'fatigue' : ''} ${conv ? 'convergence' : ''}"
-                 title="${info.name}: ${q} Quanta | ${p} Pilares${fatigue ? ' (FADIGA: -' + (p - FATIGUE_PILLAR_LIMIT) + ' HP/turno!)' : ''}${conv ? ' (CONVERGÊNCIA ATIVA!)' : ''}">
+                 title="${info.name}: ${q} Quanta | ${p} Pilares${fatigue ? ' (FADIGA: -' + (p - FATIGUE_PILLAR_LIMIT) + ' HP/turno!)' : ''}">
               <div class="quanta-val" style="color:${info.light}">
                 <span>${info.icon}</span><span>${q}</span>
               </div>
@@ -353,16 +393,16 @@ export class ArenaController {
     if (st.weather) {
       const w = WEATHERS[st.weather.id];
       return `
-        <div class="weather-pill active-${w.id}">
+        <div class="weather-pill" style="color:${w.color}">
           <span>${w.icon} Clima: <b>${w.name}</b> (${st.weather.turnsLeft}t)</span>
-          <span style="font-weight:400; color:#cbd5e1; font-size:0.75rem;">— ${w.desc}</span>
+          <span style="font-weight:400; color:#cbd5e1; font-size:0.74rem;">— ${w.desc}</span>
         </div>
       `;
     }
     return `
       <div class="weather-pill" style="color:#9ca3af;">
         <span>🌤️ Clima: <b>Estável</b></span>
-        <span style="font-weight:400; font-size:0.75rem;">— Combine 🔥+💧, 💧+🌪️ ou ✨+🌑 em sequência</span>
+        <span style="font-weight:400; font-size:0.74rem;">— 8 combinações elementais alteram o clima global</span>
       </div>
     `;
   }
@@ -375,7 +415,6 @@ export class ArenaController {
     const enemyBoard = this.engine.state.sides.enemy.board;
     const playerBoard = this.engine.state.sides.player.board;
 
-    // 5 slots inimigos
     for (let i = 0; i < MAX_BOARD; i++) {
       const c = enemyBoard[i];
       if (!c) {
@@ -388,7 +427,7 @@ export class ArenaController {
       const slot = document.createElement('div');
       slot.className = 'creature-slot';
       const card = CARDS_DB[c.cardId];
-      const effAtk = this.engine.getCreatureEffectiveAtk(c);
+      const effAtk = this.engine.getCreatureEffectiveAtk(c, 'enemy');
       const isTargetable = Boolean(this.selectedAttackerUid && isPlayerTurn);
 
       const cardEl = createCardElement(card, {
@@ -411,7 +450,6 @@ export class ArenaController {
       enemyRow.appendChild(slot);
     }
 
-    // 5 slots do jogador
     for (let i = 0; i < MAX_BOARD; i++) {
       const c = playerBoard[i];
       if (!c) {
@@ -424,8 +462,8 @@ export class ArenaController {
       const slot = document.createElement('div');
       slot.className = 'creature-slot';
       const card = CARDS_DB[c.cardId];
-      const effAtk = this.engine.getCreatureEffectiveAtk(c);
-      const ready = isPlayerTurn && c.canAttack && !c.hasAttacked && !c.summoningSick;
+      const effAtk = this.engine.getCreatureEffectiveAtk(c, 'player');
+      const ready = isPlayerTurn && this.engine.canCreatureAttackNow('player', c);
       const isSelected = this.selectedAttackerUid === c.uid;
 
       const classes = [];
@@ -441,7 +479,7 @@ export class ArenaController {
         onClick: () => {
           if (!isPlayerTurn) return;
           if (!ready) {
-            this.showToast(c.submerged ? '🌊 Criatura Submersa!' : (c.summoningSick ? '💤 Aguarde o próximo turno.' : 'Já atacou neste turno.'));
+            this.showToast(c.submerged ? '🌊 Criatura Paralisada!' : (c.summoningSick ? '💤 Aguarde o próximo turno.' : 'Não pode atacar agora.'));
             return;
           }
           sound.playClick();
@@ -452,7 +490,6 @@ export class ArenaController {
       });
       slot.appendChild(cardEl);
 
-      // Botão de habilidade ativa se a criatura possuir
       if (c.activeAbility) {
         const ab = c.activeAbility;
         const cost = this.engine.getEffectiveAbilityCost(ab);
@@ -494,11 +531,14 @@ export class ArenaController {
     for (const item of hand) {
       const card = CARDS_DB[item.cardId];
       const check = this.engine.canPlayCard('player', item.uid);
-      const effCost = this.engine.getEffectiveCardCost(card);
+      const effCost = this.engine.getEffectiveCardCost(card, 'player', item);
       const isSynthIng = synthIngredientIds.has(card.id);
 
       const classes = [];
-      if (this.sacrificeMode && isPlayerTurn) {
+      if (this.mulliganMode) {
+        if (this.mulliganSelected.has(item.uid)) classes.push('selected-card');
+        else classes.push('playable');
+      } else if (this.sacrificeMode && isPlayerTurn) {
         classes.push('sacrifice-target');
       } else {
         if (check.ok && isPlayerTurn) classes.push('playable');
@@ -516,6 +556,16 @@ export class ArenaController {
         onInspect: (cd) => openCardInspectModal(cd),
         onClick: () => {
           if (!isPlayerTurn) return;
+          if (this.mulliganMode) {
+            sound.playClick();
+            if (this.mulliganSelected.has(item.uid)) {
+              this.mulliganSelected.delete(item.uid);
+            } else if (this.mulliganSelected.size < 2) {
+              this.mulliganSelected.add(item.uid);
+            }
+            this.render();
+            return;
+          }
           if (this.sacrificeMode) {
             const res = this.engine.sacrificeForPillar('player', item.uid);
             this.sacrificeMode = false;
@@ -539,35 +589,62 @@ export class ArenaController {
   }
 
   bindArenaControls(isPlayerTurn, availableSynth) {
-    const endBtn = document.getElementById('btn-end-turn');
-    if (endBtn) {
-      endBtn.addEventListener('click', async () => {
-        if (!isPlayerTurn) return;
-        this.selectedAttackerUid = null;
+    document.querySelectorAll('[data-inspect-perm]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const card = CARDS_DB[btn.dataset.inspectPerm];
+        if (card) openCardInspectModal(card);
+      });
+    });
+
+    document.getElementById('btn-mulligan-toggle')?.addEventListener('click', () => {
+      if (!isPlayerTurn) return;
+      sound.playClick();
+      if (this.mulliganMode) {
+        this.engine.performMulligan([...this.mulliganSelected]);
+        this.mulliganMode = false;
+        this.mulliganSelected.clear();
+      } else {
+        this.mulliganMode = true;
         this.sacrificeMode = false;
-        this.engine.endTurn(true);
-        this.render();
+      }
+      this.render();
+    });
 
-        if (!this.engine.state.winner && this.engine.state.activeSide === 'enemy') {
-          this.enemyBusy = true;
-          this.render();
-          await runEnemyTurn(this.engine, () => this.render());
-          this.enemyBusy = false;
-          this.render();
-        }
-      });
-    }
+    document.getElementById('quick-deck-select')?.addEventListener('change', (e) => {
+      const preset = DECK_PRESETS.find((p) => p.id === e.target.value);
+      if (!preset) return;
+      sound.playSynthesis();
+      saveActiveDeck(preset.cards);
+      this.startMatch({ playerDeck: preset.cards });
+      this.showToast(`🎴 Deck carregado: ${preset.name}`, 'info');
+    });
 
-    const sacBtn = document.getElementById('btn-sacrifice-mode');
-    if (sacBtn) {
-      sacBtn.addEventListener('click', () => {
-        if (!isPlayerTurn) return;
-        sound.playClick();
-        this.sacrificeMode = !this.sacrificeMode;
-        this.selectedAttackerUid = null;
+    document.getElementById('btn-end-turn')?.addEventListener('click', async () => {
+      if (!isPlayerTurn) return;
+      this.selectedAttackerUid = null;
+      this.sacrificeMode = false;
+      this.mulliganMode = false;
+      this.engine.endTurn(true);
+      this.render();
+
+      if (!this.engine.state.winner && this.engine.state.activeSide === 'enemy') {
+        this.enemyBusy = true;
         this.render();
-      });
-    }
+        await runEnemyTurn(this.engine, () => this.render());
+        this.enemyBusy = false;
+        this.render();
+      }
+    });
+
+    document.getElementById('btn-sacrifice-mode')?.addEventListener('click', () => {
+      if (!isPlayerTurn) return;
+      sound.playClick();
+      this.sacrificeMode = !this.sacrificeMode;
+      this.mulliganMode = false;
+      this.selectedAttackerUid = null;
+      this.render();
+    });
 
     const attackHeroHandler = () => {
       if (!this.selectedAttackerUid || !isPlayerTurn) return;
@@ -615,7 +692,7 @@ export class ArenaController {
         <button class="icon-btn" id="close-synth-modal">✕</button>
       </div>
       <p style="font-size:0.84rem; color:#cbd5e1; margin-bottom:14px;">
-        Tenha os <b>2 ingredientes</b> na mão + <b>2 Quanta totais</b> (de qualquer elemento) e pelo menos 1 slot livre no campo para fundir uma Criatura Híbrida Lendária.
+        Tenha os <b>2 ingredientes</b> na mão + <b>2 Quanta totais</b> e 1 slot livre no campo para fundir uma Criatura Híbrida Lendária.
       </p>
       <div id="synth-list" style="display:flex; flex-direction:column; gap:12px;"></div>
     `;
@@ -631,7 +708,6 @@ export class ArenaController {
       const preview = createCardElement(syn, { width: 112 });
       const info = document.createElement('div');
       info.style.cssText = 'flex:1; display:flex; flex-direction:column; gap:6px; font-size:0.84rem;';
-
       const ingHtml = syn.ingredients.map((id) => {
         const has = hand.some((h) => h.cardId === id);
         return `<span class="mini-badge" style="border-color:${has ? '#4ade80' : '#475569'}; color:${has ? '#bbf7d0' : '#9ca3af'};">${has ? '✓' : '○'} ${CARDS_DB[id].name}</span>`;
@@ -673,9 +749,7 @@ export class ArenaController {
     if (!modalRoot) return;
 
     const isWin = winner === 'player';
-    const quote = this.currentBoss
-      ? (isWin ? this.currentBoss.victoryQuote : this.currentBoss.defeatQuote)
-      : '';
+    const quote = this.currentBoss ? (isWin ? this.currentBoss.victoryQuote : this.currentBoss.defeatQuote) : '';
 
     const backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop';
@@ -707,8 +781,6 @@ export class ArenaController {
       modalRoot.innerHTML = '';
       this.startMatch({ boss: this.currentBoss });
     });
-    box.querySelector('#btn-close-over').addEventListener('click', () => {
-      modalRoot.innerHTML = '';
-    });
+    box.querySelector('#btn-close-over').addEventListener('click', () => { modalRoot.innerHTML = ''; });
   }
 }

@@ -1,14 +1,14 @@
 // ============================================================================
-// Quanta: Ecos da Forja — Deckbuilder (30 a 35 cartas, máx. 3 cópias)
+// Quanta: Ecos da Forja v2.0 — Deckbuilder (15 Elementos, 69 Cartas, Presets)
 // ============================================================================
 import {
+  BASE_ELEMENTS,
   CARDS_DB,
+  DECK_PRESETS,
   DECKBUILDER_POOL,
-  ELEMENT_ORDER,
   ELEMENTS,
+  EXPANSION_ELEMENTS,
   SYNTHESIS_CARDS,
-  createDefaultDeck,
-  createEchoStarterDeck,
   loadActiveDeck,
   saveActiveDeck
 } from '../data/cards.js';
@@ -23,6 +23,7 @@ export class DeckbuilderView {
   constructor({ onDeckSaved = () => {} } = {}) {
     this.onDeckSaved = onDeckSaved;
     this.filter = 'all';
+    this.typeFilter = 'all';
     this.draft = [...loadActiveDeck()];
     this.feedback = '';
   }
@@ -64,47 +65,60 @@ export class DeckbuilderView {
 
     const isValid = this.draft.length >= MIN_DECK && this.draft.length <= MAX_DECK;
     const pool = DECKBUILDER_POOL.filter((c) => {
-      if (this.filter === 'all') return true;
-      if (this.filter === 'pilar') return c.type === 'pilar';
-      if (this.filter === 'eco') return c.type === 'eco';
-      return c.element === this.filter;
+      if (this.filter !== 'all' && c.element !== this.filter) return false;
+      if (this.typeFilter !== 'all' && c.type !== this.typeFilter) return false;
+      return true;
     });
 
-    // Agrupar deck atual por carta
     const counts = {};
     for (const id of this.draft) counts[id] = (counts[id] || 0) + 1;
     const uniqueEntries = Object.entries(counts)
       .map(([id, qty]) => ({ card: CARDS_DB[id], qty }))
+      .filter((e) => e.card)
       .sort((a, b) => a.card.cost - b.card.cost || a.card.name.localeCompare(b.card.name));
 
-    const pillarCount = this.draft.filter((id) => CARDS_DB[id]?.type === 'pilar').length;
-    const creatureCount = this.draft.filter((id) => CARDS_DB[id]?.type === 'criatura').length;
-    const echoCount = this.draft.filter((id) => CARDS_DB[id]?.type === 'eco').length;
+    const stats = {
+      pilar: this.draft.filter((id) => CARDS_DB[id]?.type === 'pilar').length,
+      criatura: this.draft.filter((id) => CARDS_DB[id]?.type === 'criatura').length,
+      feitico: this.draft.filter((id) => CARDS_DB[id]?.type === 'feitico').length,
+      perm: this.draft.filter((id) => CARDS_DB[id]?.type === 'permanente').length,
+      eco: this.draft.filter((id) => CARDS_DB[id]?.type === 'eco').length
+    };
 
     container.innerHTML = `
       <div class="section-header">
         <div>
-          <h2 class="section-title">🃏 Construtor de Deck</h2>
-          <p class="section-desc">Monte seu deck de ${MIN_DECK} a ${MAX_DECK} cartas (máx. ${MAX_COPIES} cópias). Salvo automaticamente em <code>localStorage</code>.</p>
+          <h2 class="section-title">🃏 Construtor de Deck v2.0</h2>
+          <p class="section-desc">Monte decks Mono, Dual ou Multi-Elementais (${MIN_DECK}–${MAX_DECK} cartas, máx. ${MAX_COPIES} cópias) ou carregue um arquétipo pronto.</p>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button class="btn btn-ghost btn-sm" id="btn-preset-base">Deck Base (30)</button>
-          <button class="btn btn-ghost btn-sm" id="btn-preset-echo">Deck c/ Ecos (32)</button>
-          <button class="btn btn-gold" id="btn-save-deck" ${!isValid ? 'disabled' : ''}>💾 Salvar & Usar na Arena</button>
-        </div>
+        <button class="btn btn-gold" id="btn-save-deck" ${!isValid ? 'disabled' : ''}>💾 Salvar & Jogar na Arena</button>
+      </div>
+
+      <!-- PRESETS DE ARQUÉTIPOS -->
+      <div style="display:flex; gap:7px; flex-wrap:wrap; margin-bottom:12px;">
+        ${DECK_PRESETS.map((p) => `
+          <button class="btn btn-ghost btn-sm" data-preset="${p.id}" title="${p.desc}">
+            ${p.elements.slice(0, 2).map((e) => ELEMENTS[e].icon).join('')} ${p.name}
+          </button>
+        `).join('')}
+        <button class="btn btn-danger btn-sm" id="btn-clear-deck">🗑️ Limpar</button>
       </div>
 
       ${this.feedback ? `<div style="margin-bottom:10px; padding:8px 12px; border-radius:9px; background:rgba(250,204,21,0.14); border:1px solid #facc15; color:#fef08a; font-size:0.84rem;">${this.feedback}</div>` : ''}
 
       <div class="filter-bar" id="deck-filters">
-        <button class="filter-chip ${this.filter === 'all' ? 'active' : ''}" data-filter="all">Todas</button>
-        <button class="filter-chip ${this.filter === 'pilar' ? 'active' : ''}" data-filter="pilar">🏛️ Pilares</button>
-        ${ELEMENT_ORDER.map((el) => `
-          <button class="filter-chip ${this.filter === el ? 'active' : ''}" data-filter="${el}">
-            ${ELEMENTS[el].icon} ${ELEMENTS[el].name}
-          </button>
-        `).join('')}
-        <button class="filter-chip ${this.filter === 'eco' ? 'active' : ''}" data-filter="eco">🔮 Ecos</button>
+        <button class="filter-chip ${this.filter === 'all' ? 'active' : ''}" data-filter="all">Todos (15)</button>
+        ${BASE_ELEMENTS.map((el) => `<button class="filter-chip ${this.filter === el ? 'active' : ''}" data-filter="${el}">${ELEMENTS[el].icon} ${ELEMENTS[el].name}</button>`).join('')}
+        ${EXPANSION_ELEMENTS.map((el) => `<button class="filter-chip ${this.filter === el ? 'active' : ''}" data-filter="${el}">${ELEMENTS[el].icon} ${ELEMENTS[el].name}</button>`).join('')}
+      </div>
+
+      <div class="filter-bar" id="deck-type-filters">
+        <button class="filter-chip ${this.typeFilter === 'all' ? 'active' : ''}" data-type="all">Todos os Tipos</button>
+        <button class="filter-chip ${this.typeFilter === 'pilar' ? 'active' : ''}" data-type="pilar">🏛️ Pilares</button>
+        <button class="filter-chip ${this.typeFilter === 'criatura' ? 'active' : ''}" data-type="criatura">⚔️ Criaturas</button>
+        <button class="filter-chip ${this.typeFilter === 'feitico' ? 'active' : ''}" data-type="feitico">✨ Feitiços</button>
+        <button class="filter-chip ${this.typeFilter === 'permanente' ? 'active' : ''}" data-type="permanente">🏛️✨ Permanentes</button>
+        <button class="filter-chip ${this.typeFilter === 'eco' ? 'active' : ''}" data-type="eco">🔮 Ecos</button>
       </div>
 
       <div class="deckbuilder-grid">
@@ -116,20 +130,22 @@ export class DeckbuilderView {
             <span style="color:${isValid ? '#4ade80' : '#f87171'};">${this.draft.length} / ${MIN_DECK}–${MAX_DECK}</span>
           </div>
 
-          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; font-size:0.74rem;">
-            <span class="mini-badge">🏛️ Pilares: ${pillarCount}</span>
-            <span class="mini-badge">⚔️ Criaturas: ${creatureCount}</span>
-            <span class="mini-badge">🔮 Ecos: ${echoCount}</span>
+          <div style="display:flex; gap:5px; flex-wrap:wrap; margin-bottom:10px; font-size:0.72rem;">
+            <span class="mini-badge">🏛️ ${stats.pilar}</span>
+            <span class="mini-badge">⚔️ ${stats.criatura}</span>
+            <span class="mini-badge">✨ ${stats.feitico}</span>
+            <span class="mini-badge">🏛️✨ ${stats.perm}</span>
+            <span class="mini-badge">🔮 ${stats.eco}</span>
           </div>
 
           <div style="margin-bottom:10px;">
             ${SYNTHESIS_CARDS.map((syn) => {
               const ok = syn.ingredients.every((ing) => this.getCount(ing) > 0);
-              return `<div style="font-size:0.74rem; color:${ok ? '#fde68a' : '#6b7280'};">${ok ? '⚜️' : '○'} Síntese ${syn.name}: ${ok ? 'Disponível no deck!' : 'Falta ingrediente'}</div>`;
+              return `<div style="font-size:0.73rem; color:${ok ? '#fde68a' : '#6b7280'};">${ok ? '⚜️' : '○'} Síntese ${syn.name}: ${ok ? 'Pronta!' : 'Falta ingr.'}</div>`;
             }).join('')}
           </div>
 
-          <div style="max-height:420px; overflow-y:auto; padding-right:4px;" id="deck-current-list">
+          <div style="max-height:420px; overflow-y:auto; padding-right:4px;">
             ${uniqueEntries.map(({ card, qty }) => `
               <div class="deck-list-row">
                 <span>${ELEMENTS[card.element].icon} <b>${card.name}</b> <span style="color:#9ca3af;">(${card.cost})</span></span>
@@ -145,7 +161,6 @@ export class DeckbuilderView {
       </div>
     `;
 
-    // Montar pool de cartas
     const grid = container.querySelector('#deck-pool-grid');
     for (const card of pool) {
       const qty = this.getCount(card.id);
@@ -153,7 +168,7 @@ export class DeckbuilderView {
       item.className = 'gallery-item';
 
       const cardEl = createCardElement(card, {
-        width: 144,
+        width: 142,
         onInspect: (c) => openCardInspectModal(c),
         onClick: () => this.addCard(card.id)
       });
@@ -173,11 +188,36 @@ export class DeckbuilderView {
       grid.appendChild(item);
     }
 
-    // Bind filtros e botões
+    container.querySelectorAll('[data-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const preset = DECK_PRESETS.find((p) => p.id === btn.dataset.preset);
+        if (!preset) return;
+        sound.playClick();
+        this.draft = [...preset.cards];
+        this.feedback = `Arquétipo "${preset.name}" carregado no rascunho. Clique em Salvar para usar!`;
+        this.render();
+      });
+    });
+
+    container.querySelector('#btn-clear-deck')?.addEventListener('click', () => {
+      sound.playClick();
+      this.draft = [];
+      this.feedback = 'Deck limpo. Adicione entre 30 e 35 cartas.';
+      this.render();
+    });
+
     container.querySelectorAll('#deck-filters .filter-chip').forEach((btn) => {
       btn.addEventListener('click', () => {
         sound.playClick();
         this.filter = btn.dataset.filter;
+        this.render();
+      });
+    });
+
+    container.querySelectorAll('#deck-type-filters .filter-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playClick();
+        this.typeFilter = btn.dataset.type;
         this.render();
       });
     });
@@ -189,25 +229,11 @@ export class DeckbuilderView {
       b.addEventListener('click', () => this.addCard(b.dataset.inc))
     );
 
-    container.querySelector('#btn-preset-base')?.addEventListener('click', () => {
-      sound.playClick();
-      this.draft = createDefaultDeck();
-      this.feedback = 'Deck Base Mitológico (30 cartas) carregado no rascunho.';
-      this.render();
-    });
-
-    container.querySelector('#btn-preset-echo')?.addEventListener('click', () => {
-      sound.playClick();
-      this.draft = createEchoStarterDeck();
-      this.feedback = 'Deck com Ecos (32 cartas) carregado no rascunho.';
-      this.render();
-    });
-
     container.querySelector('#btn-save-deck')?.addEventListener('click', () => {
       if (!isValid) return;
       saveActiveDeck(this.draft);
       sound.playSynthesis();
-      this.feedback = `✅ Deck salvo (${this.draft.length} cartas) e pronto para duelo!`;
+      this.feedback = `✅ Deck salvo (${this.draft.length} cartas)!`;
       this.onDeckSaved(this.draft);
       this.render();
     });

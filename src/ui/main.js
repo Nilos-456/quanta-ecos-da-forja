@@ -1,11 +1,13 @@
 // ============================================================================
-// Quanta: Ecos da Forja — Controlador Principal da Aplicação
+// Quanta: Ecos da Forja v2.0 — Controlador Principal & Grimório de Regras v2.0
 // ============================================================================
 import {
-  ELEMENTS,
-  ELEMENT_ORDER,
-  SYNTHESIS_CARDS,
+  BASE_ELEMENTS,
   CARDS_DB,
+  ELEMENTS,
+  EXPANSION_ELEMENTS,
+  SYNTHESIS_CARDS,
+  WEATHERS,
   loadCroppedCacheFromStorage,
   loadProgress
 } from '../data/cards.js';
@@ -17,7 +19,7 @@ import { CampaignView } from './campaign.js';
 
 loadCroppedCacheFromStorage();
 
-let activeTab = 'arena';
+const WEATHER_CLASSES = Object.keys(WEATHERS).map((k) => `weather-${k}`);
 
 function updateTopbarStats(progress = loadProgress()) {
   const el = document.getElementById('topbar-eletros');
@@ -51,45 +53,50 @@ function renderRules() {
   container.innerHTML = `
     <div class="section-header">
       <div>
-        <h2 class="section-title">📖 Grimório de Regras — Quanta: Ecos da Forja</h2>
-        <p class="section-desc">Domine a economia de Pilares, as 5 mecânicas inovadoras e as sinergias elementais.</p>
+        <h2 class="section-title">📖 Grimório v2.0 — 15 Elementos, 72 Cartas & 8 Climas</h2>
+        <p class="section-desc">Jogo Base + Expansão MTG (Vida, Morte & 7 Pecados Capitais).</p>
       </div>
       <button class="btn btn-gold" id="btn-rules-play">⚔️ Voltar para a Arena</button>
     </div>
 
     <div class="rules-grid">
       <div class="rules-box">
-        <h3>⚔️ Estrutura da Partida</h3>
+        <h3>⚔️ Estrutura & 5 Mecânicas Centrais</h3>
         <ul>
-          <li><b>HP Inicial:</b> 100 / 100 para você e para a IA.</li>
-          <li><b>Recursos Iniciais:</b> 1 Quanta de cada um dos 6 elementos + 5 cartas na mão.</li>
-          <li><b>Limites:</b> 5 criaturas por campo, 8 cartas na mão, 1 slot de Eco (armadilha).</li>
-          <li><b>Combate:</b> Clique em uma criatura pronta (borda verde) para atacar um inimigo ou o herói. Ao clicar em <b>Encerrar Turno</b>, criaturas prontas restantes atacam o herói automaticamente.</li>
-          <li><b>Condições de Vitória:</b> Zerar o HP inimigo, forçar <b>Exaustão</b> (-10 HP ao comprar sem deck), ou atingir <b>Convergência</b> (25+ Quanta em 1 elemento por 2 turnos seguidos).</li>
+          <li><b>HP 100 / 100</b>, mão inicial de 5 cartas (<b>Mulligan T1</b> de até 2 cartas), limite de 8 na mão, 5 criaturas e 4 Permanentes em campo.</li>
+          <li><b>1. Sacrifício de Pilar (1x/turno):</b> Converta qualquer carta da mão em +1 Pilar daquele elemento.</li>
+          <li><b>2. Clima Compartilhado (2 turnos):</b> 8 combinações elementais mudam as regras globais da arena.</li>
+          <li><b>3. Síntese na Mão:</b> 2 ingredientes na mão + 2 Quanta forjam criaturas Lendárias híbridas.</li>
+          <li><b>4. Ecos (Armadilhas Ocultas):</b> Disparam automaticamente em ações do oponente ou mortes.</li>
+          <li><b>5. Fadiga & Convergência:</b> >6 Pilares do mesmo elemento causam 1 dano/turno por excesso; 25+ Quanta em 1 elemento por 2 turnos vence por <b>Convergência</b>.</li>
         </ul>
       </div>
 
       <div class="rules-box">
-        <h3>✨ As 5 Mecânicas Inovadoras</h3>
+        <h3>🌦️ As 8 Reações de Clima Compartilhado</h3>
         <ul>
-          <li><b>1. Sacrifício de Pilar (1x/turno):</b> Converta qualquer carta da mão em +1 Pilar daquele elemento para nunca travar sem mana.</li>
-          <li><b>2. Clima Compartilhado (2 turnos):</b>
-            <br>• 🔥+💧 <b>Vapor:</b> -1 ATQ em todas as criaturas e bloqueia cura.
-            <br>• 💧+🌪️ <b>Tempestade:</b> Pilares de Água e Ar geram +1 Quanta extra.
-            <br>• ✨+🌑 <b>Eclipse:</b> Ecos/habilidades custam -1 (mín. 1); Muralha e Égide pausadas.
-          </li>
-          <li><b>3. Síntese na Mão:</b> Com os 2 ingredientes na mão + 2 Quanta totais, funda uma criatura Lendária diretamente no campo!</li>
-          <li><b>4. Ecos (Armadilhas Ocultas):</b> Ficam secretos no campo e disparam automaticamente no turno do oponente.</li>
-          <li><b>5. Fadiga do Pilar:</b> Mais de 6 Pilares do mesmo elemento causam 1 de dano/turno por Pilar excedente.</li>
+          ${Object.values(WEATHERS).map((w) => `
+            <li><b>${w.icon} ${w.name}</b> (${ELEMENTS[w.combo[0]].icon}+${ELEMENTS[w.combo[1]].icon}): ${w.desc}</li>
+          `).join('')}
         </ul>
       </div>
 
       <div class="rules-box">
-        <h3>🌌 Os 6 Elementos</h3>
+        <h3>🌌 Conjunto Base (6 Elementos)</h3>
         <ul>
-          ${ELEMENT_ORDER.map((id) => {
+          ${BASE_ELEMENTS.map((id) => {
             const el = ELEMENTS[id];
-            return `<li><b style="color:${el.light};">${el.icon} ${el.name}:</b> ${el.identity}</li>`;
+            return `<li><b style="color:${el.light};">${el.icon} ${el.name}</b> (${el.archetype}): ${el.identity}</li>`;
+          }).join('')}
+        </ul>
+      </div>
+
+      <div class="rules-box">
+        <h3>👑 Expansão MTG (9 Elementos — Vida, Morte & 7 Pecados)</h3>
+        <ul>
+          ${EXPANSION_ELEMENTS.map((id) => {
+            const el = ELEMENTS[id];
+            return `<li><b style="color:${el.light};">${el.icon} ${el.name}</b> (${el.archetype}): ${el.identity}</li>`;
           }).join('')}
         </ul>
       </div>
@@ -116,7 +123,6 @@ function renderRules() {
 }
 
 function switchTab(tab) {
-  activeTab = tab;
   document.querySelectorAll('.nav-btn').forEach((b) => {
     b.classList.toggle('active', b.dataset.tab === tab);
   });
@@ -127,18 +133,12 @@ function switchTab(tab) {
   if (tab === 'arena') {
     arena.ensureMatch();
     arena.render();
-  } else if (tab === 'campaign') {
-    document.body.classList.remove('weather-vapor', 'weather-tempestade', 'weather-eclipse');
-    campaign.render();
-  } else if (tab === 'deckbuilder') {
-    document.body.classList.remove('weather-vapor', 'weather-tempestade', 'weather-eclipse');
-    deckbuilder.render();
-  } else if (tab === 'gallery') {
-    document.body.classList.remove('weather-vapor', 'weather-tempestade', 'weather-eclipse');
-    gallery.render();
-  } else if (tab === 'rules') {
-    document.body.classList.remove('weather-vapor', 'weather-tempestade', 'weather-eclipse');
-    renderRules();
+  } else {
+    document.body.classList.remove(...WEATHER_CLASSES);
+    if (tab === 'campaign') campaign.render();
+    else if (tab === 'deckbuilder') deckbuilder.render();
+    else if (tab === 'gallery') gallery.render();
+    else if (tab === 'rules') renderRules();
   }
 }
 
@@ -158,7 +158,6 @@ function init() {
     if (!sound.muted) sound.playClick();
   });
 
-  // Inicia diretamente na Arena jogável!
   switchTab('arena');
 }
 
