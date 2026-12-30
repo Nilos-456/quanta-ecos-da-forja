@@ -68,7 +68,7 @@ function renderRules() {
           <li><b>2. Clima Compartilhado (2 turnos):</b> 8 combinações elementais mudam as regras globais da arena.</li>
           <li><b>3. Síntese na Mão:</b> 2 ingredientes na mão + 2 Quanta forjam criaturas Lendárias híbridas.</li>
           <li><b>4. Ecos (Armadilhas Ocultas):</b> Disparam automaticamente em ações do oponente ou mortes.</li>
-          <li><b>5. Fadiga & Convergência:</b> >6 Pilares do mesmo elemento causam 1 dano/turno por excesso; 25+ Quanta em 1 elemento por 2 turnos vence por <b>Convergência</b>.</li>
+          <li><b>5. Fadiga & Convergência:</b> >6 Pilares do mesmo elemento causam 1 dano/turno por excesso; 40+ Quanta em 1 elemento por 2 turnos vence por <b>Convergência</b> (pode ser ativada/desativada na Arena).</li>
         </ul>
       </div>
 
@@ -123,6 +123,7 @@ function renderRules() {
 }
 
 function switchTab(tab) {
+  document.body.classList.toggle('arena-active', tab === 'arena');
   document.querySelectorAll('.nav-btn').forEach((b) => {
     b.classList.toggle('active', b.dataset.tab === tab);
   });

@@ -272,7 +272,8 @@ const STORAGE_KEYS = {
   progress: 'quanta_campaign_progress_v1',
   artBaseUrl: 'quanta_art_base_url_v1',
   croppedCache: 'quanta_cropped_art_v1',
-  muted: 'quanta_audio_muted_v1'
+  muted: 'quanta_audio_muted_v1',
+  convergenceEnabled: 'quanta_convergence_enabled_v1'
 };
 
 export function loadProgress() {
@@ -376,4 +377,17 @@ export function isAudioMuted() {
 
 export function setAudioMuted(muted) {
   try { localStorage.setItem(STORAGE_KEYS.muted, muted ? '1' : '0'); } catch { /* ignore */ }
+}
+
+export function isConvergenceEnabled() {
+  try {
+    const v = localStorage.getItem(STORAGE_KEYS.convergenceEnabled);
+    return v === null ? true : v === '1';
+  } catch {
+    return true;
+  }
+}
+
+export function setConvergenceEnabled(enabled) {
+  try { localStorage.setItem(STORAGE_KEYS.convergenceEnabled, enabled ? '1' : '0'); } catch { /* ignore */ }
 }

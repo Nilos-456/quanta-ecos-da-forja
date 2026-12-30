@@ -19,7 +19,7 @@ export const MAX_BOARD = 5;
 export const MAX_HAND = 8;
 export const MAX_PERMANENTS = 4;
 export const FATIGUE_PILLAR_LIMIT = 6;
-export const CONVERGENCE_THRESHOLD = 25;
+export const CONVERGENCE_THRESHOLD = 40;
 export const CONVERGENCE_TURNS = 2;
 
 let nextUid = 1;
@@ -46,11 +46,13 @@ export class GameEngine {
     enemyDeck = createDefaultDeck(),
     boss = null,
     useUpgrades = true,
+    convergenceEnabled = true,
     onEvent = () => {}
   } = {}) {
     this.onEvent = onEvent;
     this.boss = boss;
     this.useUpgrades = useUpgrades;
+    this.convergenceEnabled = convergenceEnabled;
     this.progress = loadProgress();
 
     // Determina os elementos relevantes desta partida (todos presentes nos decks + 6 base se presentes)
@@ -510,18 +512,21 @@ export class GameEngine {
         if (this.state.winner) return;
       }
 
-      // 4. Convergência (25+ Quanta em 1 elemento por 2 turnos seguidos)
-      for (const el of ELEMENT_ORDER) {
-        if (s.quanta[el] >= CONVERGENCE_THRESHOLD) {
-          s.convergence[el] = (s.convergence[el] || 0) + 1;
-          if (s.convergence[el] >= CONVERGENCE_TURNS) {
-            this.declareWinner(side, `Convergência Elemental de ${ELEMENTS[el].name} (${s.quanta[el]}${ELEMENTS[el].icon})!`);
-            return;
+      // 4. Convergência (40+ Quanta em 1 elemento por 2 turnos seguidos — opcional)
+      if (this.convergenceEnabled) {
+        for (const el of ELEMENT_ORDER) {
+          if (s.quanta[el] >= CONVERGENCE_THRESHOLD) {
+            s.convergence[el] = (s.convergence[el] || 0) + 1;
+            if (s.convergence[el] >= CONVERGENCE_TURNS) {
+              this.declareWinner(side, `Convergência Elemental de ${ELEMENTS[el].name} (${s.quanta[el]}${ELEMENTS[el].icon})!`);
+              return;
+            } else {
+              this.addLog(`⚠️ ALERTA DE CONVERGÊNCIA: ${s.name} atingiu ${s.quanta[el]}${ELEMENTS[el].icon}! Falta 1 turno!`, 'highlight');
+              this.emit('convergenceWarning', { side, element: el, amount: s.quanta[el] });
+            }
           } else {
-            this.addLog(`✨ ${s.name} atingiu ${s.quanta[el]}${ELEMENTS[el].icon}! Mais 1 turno para Convergência!`, 'highlight');
+            s.convergence[el] = 0;
           }
-        } else {
-          s.convergence[el] = 0;
         }
       }
 

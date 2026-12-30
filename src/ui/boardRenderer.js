@@ -1,5 +1,5 @@
 // ============================================================================
-// Quanta: Ecos da Forja v2.0 — Arena de Duelo (15 Elementos, 8 Climas, Mulligan)
+// Quanta: Ecos da Forja v2.0 — Arena Full-Viewport (100% na Tela, Sem Rolagem)
 // ============================================================================
 import {
   CARDS_DB,
@@ -9,10 +9,12 @@ import {
   SYNTHESIS_CARDS,
   WEATHERS,
   createDefaultDeck,
+  isConvergenceEnabled,
   loadActiveDeck,
   loadProgress,
   saveActiveDeck,
-  saveProgress
+  saveProgress,
+  setConvergenceEnabled
 } from '../data/cards.js';
 import {
   CONVERGENCE_THRESHOLD,
@@ -38,6 +40,8 @@ export class ArenaController {
     this.mulliganSelected = new Set();
     this.enemyBusy = false;
     this.rewardGranted = false;
+    this.sideRefTab = 'weather'; // 'weather' | 'synth'
+    this.convergenceEnabled = isConvergenceEnabled();
   }
 
   startMatch({ boss = null, playerDeck = null, enemyDeck = null } = {}) {
@@ -57,6 +61,7 @@ export class ArenaController {
       enemyDeck: eDeck,
       boss,
       useUpgrades: true,
+      convergenceEnabled: this.convergenceEnabled,
       onEvent: (ev) => this.handleEngineEvent(ev)
     });
 
@@ -103,6 +108,13 @@ export class ArenaController {
         sound.playWeather();
         const w = WEATHERS[ev.weatherId];
         this.showToast(`${w.icon} CLIMA: ${w.name.toUpperCase()}!`, 'weather');
+        break;
+      }
+      case 'convergenceWarning': {
+        sound.playWeather();
+        const el = ELEMENTS[ev.element];
+        const who = ev.side === 'player' ? 'VOCÊ' : 'OPONENTE';
+        this.showToast(`⚠️ CONVERGÊNCIA (${who}): ${ev.amount}${el.icon} — 1 turno restante!`, 'synthesis');
         break;
       }
       case 'synthesis':
@@ -167,7 +179,7 @@ export class ArenaController {
   }
 
   getVisibleElementsForSide(s) {
-    const set = new Set(this.engine.state.activeElements || []);
+    const set = new Set();
     for (const el of ELEMENT_ORDER) {
       if ((s.quanta[el] || 0) > 0 || (s.pillars[el] || 0) > 0) set.add(el);
     }
@@ -175,7 +187,23 @@ export class ArenaController {
       const c = CARDS_DB[h.cardId];
       if (c && ELEMENT_ORDER.includes(c.element)) set.add(c.element);
     }
+    if (set.size === 0) {
+      for (const el of this.engine.state.activeElements || []) set.add(el);
+    }
     return ELEMENT_ORDER.filter((el) => set.has(el));
+  }
+
+  getActiveConvergenceAlert() {
+    if (!this.engine?.convergenceEnabled) return null;
+    for (const side of ['enemy', 'player']) {
+      const s = this.engine.state.sides[side];
+      for (const el of ELEMENT_ORDER) {
+        if ((s.convergence[el] || 0) >= 1 && (s.quanta[el] || 0) >= CONVERGENCE_THRESHOLD) {
+          return { side, el, amount: s.quanta[el], name: s.name };
+        }
+      }
+    }
+    return null;
   }
 
   render() {
@@ -190,138 +218,155 @@ export class ArenaController {
     const availableSynth = isPlayerTurn ? this.engine.getAvailableSyntheses('player') : [];
     const synthIngredientIds = new Set(availableSynth.flatMap((s) => s.ingredients));
     const readyAttackers = player.board.filter((c) => this.engine.canCreatureAttackNow('player', c));
+    const convAlert = this.getActiveConvergenceAlert();
 
     container.innerHTML = `
       <div class="arena-grid">
         <div class="battlefield-wrap">
-          <!-- ENEMY HUD -->
+          <!-- ENEMY HUD (COMPACTO) -->
           <div class="hud-bar enemy-hud ${this.selectedAttackerUid ? 'hero-targetable' : ''}" id="enemy-hero-hud">
             ${this.renderHeroIdentity('enemy', enemy)}
             ${this.renderQuantaStrip(enemy)}
             <div class="hud-meta">
-              <span>🃏 Mão: <b>${enemy.hand.length}</b></span>
-              <span>📚 Deck: <b>${enemy.deck.length}</b></span>
+              <span title="Cartas na mão do oponente">🃏<b>${enemy.hand.length}</b></span>
+              <span title="Cartas no deck do oponente">📚<b>${enemy.deck.length}</b></span>
               ${this.selectedAttackerUid ? `<button class="btn btn-danger btn-sm" id="btn-attack-hero">🎯 Atacar Herói</button>` : ''}
             </div>
           </div>
 
-          <!-- BATTLEFIELD CENTER -->
+          <!-- BATTLEFIELD CENTER (FLEX 1 — CABE 100% NA TELA) -->
           <div class="arena-center">
             <div class="board-row" id="enemy-board-row"></div>
 
             <div class="arena-divider">
               ${this.renderWeatherBanner(st)}
-              <div class="turn-indicator ${isPlayerTurn ? '' : 'enemy-turn'}">
-                Turno ${st.turn} • ${st.winner ? (st.winner === 'player' ? '🏆 Vitória!' : '💀 Derrota') : (isPlayerTurn ? 'Seu Turno' : 'Turno da IA...')}
+              ${convAlert ? `
+                <div class="convergence-alert">
+                  ⚠️ CONVERGÊNCIA: ${convAlert.side === 'player' ? 'Você' : 'Oponente'} (${convAlert.amount}${ELEMENTS[convAlert.el].icon}) — 1 turno!
+                </div>
+              ` : ''}
+              <div style="display:flex; align-items:center; gap:6px;">
+                ${this.selectedAttackerUid ? `
+                  <button class="btn btn-danger btn-sm" id="btn-attack-hero-bar">🎯 Atacar Herói</button>
+                  <button class="btn btn-ghost btn-sm" id="btn-cancel-attack">✕</button>
+                ` : ''}
+                <div class="turn-indicator ${isPlayerTurn ? '' : 'enemy-turn'}">
+                  T${st.turn} • ${st.winner ? (st.winner === 'player' ? '🏆 Vitória' : '💀 Derrota') : (isPlayerTurn ? 'Seu Turno' : 'IA jogando...')}
+                </div>
               </div>
             </div>
 
             <div class="board-row" id="player-board-row"></div>
           </div>
 
-          <!-- PLAYER HUD -->
+          <!-- PLAYER HUD (COMPACTO) -->
           <div class="hud-bar player-hud">
             ${this.renderHeroIdentity('player', player)}
             ${this.renderQuantaStrip(player)}
             <div class="hud-meta">
-              <span>🃏 Mão: <b>${player.hand.length}/${MAX_HAND}</b></span>
-              <span>📚 Deck: <b>${player.deck.length}</b></span>
-              <span>⚔️ Campo: <b>${player.board.length}/${MAX_BOARD}</b></span>
+              <span title="Mão">🃏<b>${player.hand.length}/${MAX_HAND}</b></span>
+              <span title="Deck">📚<b>${player.deck.length}</b></span>
+              <span title="Campo">⚔️<b>${player.board.length}/${MAX_BOARD}</b></span>
             </div>
           </div>
 
-          <!-- ACTION TOOLBAR -->
-          <div class="action-toolbar">
-            <div class="action-group">
-              ${st.mulliganAvailable && isPlayerTurn ? `
-                <button class="btn ${this.mulliganMode ? 'btn-primary' : 'btn-ghost'}" id="btn-mulligan-toggle">
-                  🔄 ${this.mulliganMode ? `Confirmar Mulligan (${this.mulliganSelected.size}/2)` : 'Mulligan T1 (até 2)'}
+          <!-- PLAYER HAND + AÇÕES NO DOCK INFERIOR (SEM ROLAGEM) -->
+          <div class="hand-dock">
+            <div class="hand-toolbar">
+              <div class="action-group">
+                ${st.mulliganAvailable && isPlayerTurn ? `
+                  <button class="btn btn-sm ${this.mulliganMode ? 'btn-primary' : 'btn-ghost'}" id="btn-mulligan-toggle">
+                    🔄 ${this.mulliganMode ? `Confirmar (${this.mulliganSelected.size}/2)` : 'Mulligan T1'}
+                  </button>
+                ` : ''}
+
+                <button class="btn btn-sm ${this.sacrificeMode ? 'btn-danger' : 'btn-ghost'}" id="btn-sacrifice-mode"
+                  ${!isPlayerTurn || player.sacrificedThisTurn || player.hand.length === 0 ? 'disabled' : ''}>
+                  🔥 ${this.sacrificeMode ? 'Cancelar Sacrifício' : (player.sacrificedThisTurn ? 'Sacrifício Usado' : 'Sacrificar → +1 Pilar')}
                 </button>
-              ` : ''}
 
-              <button class="btn ${this.sacrificeMode ? 'btn-danger' : 'btn-ghost'}" id="btn-sacrifice-mode"
-                ${!isPlayerTurn || player.sacrificedThisTurn || player.hand.length === 0 ? 'disabled' : ''}>
-                🔥 ${this.sacrificeMode ? 'Cancelar Sacrifício' : (player.sacrificedThisTurn ? 'Sacrifício Usado' : 'Sacrificar → +1 Pilar')}
-              </button>
+                ${availableSynth.length > 0 ? `
+                  <button class="btn btn-sm btn-gold pulse-gold" id="btn-open-synth">
+                    ⚜️ Síntese (${availableSynth.length})
+                  </button>
+                ` : `
+                  <button class="btn btn-sm btn-ghost" id="btn-open-synth">⚜️ Sínteses</button>
+                `}
 
-              ${availableSynth.length > 0 ? `
-                <button class="btn btn-gold pulse-gold" id="btn-open-synth">
-                  ⚜️ Síntese Disponível (${availableSynth.length})
+                <span class="hand-hint">
+                  ${this.mulliganMode
+                    ? '<b style="color:#38bdf8;">Selecione até 2 cartas para trocar</b>'
+                    : this.sacrificeMode
+                      ? '<b style="color:#fb923c;">Clique numa carta para converter em +1 Pilar</b>'
+                      : st.lastPlayedElement
+                        ? `Último: ${ELEMENTS[st.lastPlayedElement].icon} ${ELEMENTS[st.lastPlayedElement].name}`
+                        : 'Passe o mouse na carta p/ ampliar • Clique p/ jogar'}
+                </span>
+              </div>
+
+              <div class="action-group">
+                <button class="btn btn-gold btn-sm" id="btn-end-turn" ${!isPlayerTurn ? 'disabled' : ''}>
+                  ${readyAttackers.length > 0 ? `⚔️ Atacar (${readyAttackers.length}) & Encerrar Turno` : '⏭️ Encerrar Turno'}
                 </button>
-              ` : `
-                <button class="btn btn-ghost" id="btn-open-synth">⚜️ Sínteses</button>
-              `}
-
-              ${this.selectedAttackerUid ? `
-                <button class="btn btn-danger" id="btn-attack-hero-bar">🎯 Atacar Herói</button>
-                <button class="btn btn-ghost btn-sm" id="btn-cancel-attack">Cancelar</button>
-              ` : ''}
+              </div>
             </div>
 
-            <div class="action-group">
-              <select id="quick-deck-select" class="input-field" style="width:auto; padding:6px 10px; font-size:0.78rem;" title="Trocar arquétipo de deck e iniciar novo duelo">
-                <option value="">🎴 Trocar Arquétipo...</option>
-                ${DECK_PRESETS.map((p) => `<option value="${p.id}">${p.name}</option>`).join('')}
-              </select>
-              <button class="btn btn-ghost btn-sm" id="btn-restart-duel">🔄 Novo Duelo</button>
-              <button class="btn btn-gold" id="btn-end-turn" ${!isPlayerTurn ? 'disabled' : ''}>
-                ${readyAttackers.length > 0 ? `⚔️ Atacar (${readyAttackers.length}) & Encerrar` : '⏭️ Encerrar Turno'}
-              </button>
-            </div>
-          </div>
-
-          <!-- PLAYER HAND -->
-          <div class="hand-zone">
-            <div class="hand-header">
-              <span>
-                ${this.mulliganMode
-                  ? '<b style="color:#38bdf8;">🔄 MODO MULLIGAN:</b> Selecione até 2 cartas para trocar e clique em Confirmar Mulligan.'
-                  : this.sacrificeMode
-                    ? '<b style="color:#fb923c;">🔥 MODO SACRIFÍCIO:</b> Clique em uma carta da mão para convertê-la em +1 Pilar.'
-                    : '<b>Sua Mão</b> — Clique para jogar (botão direito / 🔍 inspeciona).'}
-              </span>
-              <span>${st.lastPlayedElement ? `Último elemento: ${ELEMENTS[st.lastPlayedElement].icon} ${ELEMENTS[st.lastPlayedElement].name}` : 'Combine elementos em sequência para alterar o Clima'}</span>
-            </div>
-            <div class="hand-cards" id="player-hand-cards"></div>
+            <div class="hand-cards ${player.hand.length >= 7 ? 'crowded' : ''}" id="player-hand-cards"></div>
           </div>
         </div>
 
-        <!-- SIDE LOG & TACTICAL GUIDE -->
+        <!-- PAINEL LATERAL COMPACTO (CONTROLES + LOG + CLIMAS/SÍNTESES) -->
         <aside class="side-panel">
-          <div class="panel-card">
+          <div class="panel-card" style="display:flex; flex-direction:column; gap:6px;">
+            <select id="quick-deck-select" class="input-field" style="padding:5px 8px; font-size:0.74rem;" title="Trocar arquétipo e iniciar novo duelo">
+              <option value="">🎴 Trocar Arquétipo de Deck...</option>
+              ${DECK_PRESETS.map((p) => `<option value="${p.id}">${p.name}</option>`).join('')}
+            </select>
+            <div style="display:flex; gap:5px;">
+              <button class="btn btn-ghost btn-sm" id="btn-toggle-convergence" style="flex:1; font-size:0.7rem;" title="Vitória alternativa ao manter 40+ Quanta em 1 elemento por 2 turnos seguidos">
+                ✨ Conv. ${this.convergenceEnabled ? `ON (${CONVERGENCE_THRESHOLD}Q)` : 'OFF'}
+              </button>
+              <button class="btn btn-ghost btn-sm" id="btn-restart-duel" title="Reiniciar partida">🔄 Novo</button>
+            </div>
+          </div>
+
+          <div class="panel-card log-panel">
             <div class="panel-title">
-              <span>📜 Registro de Combate</span>
-              <span style="font-size:0.72rem; color:#9ca3af;">Turno ${st.turn}</span>
+              <span>📜 Combate</span>
+              <span style="font-size:0.7rem; color:#9ca3af;">Turno ${st.turn}</span>
             </div>
             <div class="combat-log" id="combat-log">
               ${st.log.map((l) => `<div class="log-entry ${l.kind}">[T${l.turn}] ${l.text}</div>`).join('')}
             </div>
           </div>
 
-          <div class="panel-card" style="font-size:0.73rem; color:#cbd5e1; line-height:1.45;">
-            <div class="panel-title"><span>🌦️ 8 Reações de Clima (2t)</span></div>
-            ${Object.values(WEATHERS).map((w) => {
-              const active = st.weather?.id === w.id;
-              return `<div style="margin-bottom:3px; ${active ? 'color:#fde68a; font-weight:700;' : ''}">${w.icon} <b>${w.name}</b> (${ELEMENTS[w.combo[0]].icon}+${ELEMENTS[w.combo[1]].icon}): ${w.desc}</div>`;
-            }).join('')}
-          </div>
-
-          <div class="panel-card">
-            <div class="panel-title"><span>⚜️ Sínteses na Mão (2 Quanta)</span></div>
-            ${SYNTHESIS_CARDS.map((s) => {
-              const has1 = player.hand.some((h) => h.cardId === s.ingredients[0]);
-              const has2 = player.hand.some((h) => h.cardId === s.ingredients[1]);
-              const ready = availableSynth.some((a) => a.id === s.id);
-              return `
-                <div class="recipe-mini ${ready ? 'ready' : ''}">
-                  <div style="font-weight:700; color:#fde68a;">${s.name} (${s.atk}/${s.hp})</div>
-                  <div style="color:#cbd5e1;">
-                    <span style="color:${has1 ? '#4ade80' : '#9ca3af'};">${has1 ? '✓' : '○'} ${CARDS_DB[s.ingredients[0]].name}</span> +
-                    <span style="color:${has2 ? '#4ade80' : '#9ca3af'};">${has2 ? '✓' : '○'} ${CARDS_DB[s.ingredients[1]].name}</span>
-                  </div>
-                </div>
-              `;
-            }).join('')}
+          <div class="panel-card ref-panel">
+            <div class="mini-tabs">
+              <button class="mini-tab ${this.sideRefTab === 'weather' ? 'active' : ''}" data-reftab="weather">🌦️ Climas (8)</button>
+              <button class="mini-tab ${this.sideRefTab === 'synth' ? 'active' : ''}" data-reftab="synth">⚜️ Sínteses (3)</button>
+            </div>
+            <div class="ref-scroll">
+              ${this.sideRefTab === 'weather'
+                ? Object.values(WEATHERS).map((w) => {
+                    const active = st.weather?.id === w.id;
+                    return `<div style="margin-bottom:4px; ${active ? 'color:#fde68a; font-weight:700;' : ''}">${w.icon} <b>${w.name}</b> (${ELEMENTS[w.combo[0]].icon}+${ELEMENTS[w.combo[1]].icon}): ${w.desc}</div>`;
+                  }).join('')
+                : SYNTHESIS_CARDS.map((s) => {
+                    const has1 = player.hand.some((h) => h.cardId === s.ingredients[0]);
+                    const has2 = player.hand.some((h) => h.cardId === s.ingredients[1]);
+                    const ready = availableSynth.some((a) => a.id === s.id);
+                    return `
+                      <div class="recipe-mini ${ready ? 'ready' : ''}">
+                        <div style="font-weight:700; color:#fde68a;">${s.name} (${s.atk}/${s.hp})</div>
+                        <div>
+                          <span style="color:${has1 ? '#4ade80' : '#9ca3af'};">${has1 ? '✓' : '○'} ${CARDS_DB[s.ingredients[0]].name}</span> +
+                          <span style="color:${has2 ? '#4ade80' : '#9ca3af'};">${has2 ? '✓' : '○'} ${CARDS_DB[s.ingredients[1]].name}</span>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')
+              }
+            </div>
           </div>
         </aside>
       </div>
@@ -342,25 +387,21 @@ export class ArenaController {
     return `
       <div class="hero-identity">
         <div class="hero-name-row">
-          <span class="hero-name">${side === 'enemy' ? '👑' : '🛡️'} ${s.name}</span>
+          <span class="hero-name" title="${s.name}">${side === 'enemy' ? '👑' : '🛡️'} ${s.name}</span>
         </div>
         <div class="hp-bar-track">
           <div class="hp-bar-fill ${pct <= 30 ? 'low' : ''}" style="width:${pct}%"></div>
           <div class="hp-bar-text">${s.hp} / ${s.maxHp} HP</div>
         </div>
         <div class="hero-badges">
-          ${s.burn > 0 ? `<span class="mini-badge burn">🔥 Queimadura ${s.burn}</span>` : ''}
-          ${muralha > 0 ? `<span class="mini-badge muralha">🪨 Muralha ${muralha}</span>` : ''}
-          ${egide.absorb > 0 ? `<span class="mini-badge egide">✨ Égide ${egide.absorb}</span>` : ''}
-          ${s.taxThisTurn > 0 ? `<span class="mini-badge burn">💰 Imposto +${s.taxThisTurn}</span>` : ''}
-          ${isEclipse && s.board.some((c) => c.muralha > 0 || c.egide > 0) ? `<span class="mini-badge" style="color:#d8b4fe;">🌘 Defesas Pausadas</span>` : ''}
-          ${s.echo ? `<span class="mini-badge echo" title="${side === 'player' ? echoCard.effect : 'Eco oculto do oponente'}">🔮 ${side === 'player' ? echoCard.name : 'Eco Oculto'}</span>` : ''}
+          ${s.burn > 0 ? `<span class="mini-badge burn">🔥 ${s.burn}</span>` : ''}
+          ${muralha > 0 ? `<span class="mini-badge muralha">🪨 M${muralha}</span>` : ''}
+          ${egide.absorb > 0 ? `<span class="mini-badge egide">✨ E${egide.absorb}</span>` : ''}
+          ${s.taxThisTurn > 0 ? `<span class="mini-badge burn">💰 +${s.taxThisTurn}</span>` : ''}
+          ${isEclipse && s.board.some((c) => c.muralha > 0 || c.egide > 0) ? `<span class="mini-badge" style="color:#d8b4fe;">🌘 Pausado</span>` : ''}
+          ${s.echo ? `<span class="mini-badge echo" title="${side === 'player' ? echoCard.effect : 'Eco oculto do oponente'}">🔮 ${side === 'player' ? echoCard.name : 'Eco'}</span>` : ''}
+          ${s.permanents.map((p) => `<button class="perm-pill" data-inspect-perm="${p.cardId}" title="${CARDS_DB[p.cardId]?.effect}">🏛️${ELEMENTS[p.element].icon}</button>`).join('')}
         </div>
-        ${s.permanents.length > 0 ? `
-          <div class="perm-strip">
-            ${s.permanents.map((p) => `<button class="perm-pill" data-inspect-perm="${p.cardId}" title="${CARDS_DB[p.cardId]?.effect}">🏛️ ${ELEMENTS[p.element].icon} ${p.name}</button>`).join('')}
-          </div>
-        ` : ''}
       </div>
     `;
   }
@@ -374,14 +415,14 @@ export class ArenaController {
           const q = s.quanta[el] || 0;
           const p = s.pillars[el] || 0;
           const fatigue = p > FATIGUE_PILLAR_LIMIT;
-          const conv = q >= CONVERGENCE_THRESHOLD;
+          const conv = this.engine.convergenceEnabled && q >= CONVERGENCE_THRESHOLD;
           return `
             <div class="quanta-cell ${fatigue ? 'fatigue' : ''} ${conv ? 'convergence' : ''}"
-                 title="${info.name}: ${q} Quanta | ${p} Pilares${fatigue ? ' (FADIGA: -' + (p - FATIGUE_PILLAR_LIMIT) + ' HP/turno!)' : ''}">
+                 title="${info.name}: ${q} Quanta | ${p} Pilares${fatigue ? ' (FADIGA: -' + (p - FATIGUE_PILLAR_LIMIT) + ' HP/turno!)' : ''}${conv ? ' (CONVERGÊNCIA ATIVA!)' : ''}">
               <div class="quanta-val" style="color:${info.light}">
                 <span>${info.icon}</span><span>${q}</span>
               </div>
-              <div class="pillar-sub">🏛️ ${p}${fatigue ? ' ⚠️' : ''}</div>
+              <div class="pillar-sub">🏛️${p}${fatigue ? '⚠️' : ''}</div>
             </div>
           `;
         }).join('')}
@@ -394,15 +435,15 @@ export class ArenaController {
       const w = WEATHERS[st.weather.id];
       return `
         <div class="weather-pill" style="color:${w.color}">
-          <span>${w.icon} Clima: <b>${w.name}</b> (${st.weather.turnsLeft}t)</span>
-          <span style="font-weight:400; color:#cbd5e1; font-size:0.74rem;">— ${w.desc}</span>
+          <span>${w.icon} <b>${w.name}</b> (${st.weather.turnsLeft}t)</span>
+          <span style="font-weight:400; color:#cbd5e1; font-size:0.72rem;">— ${w.desc}</span>
         </div>
       `;
     }
     return `
       <div class="weather-pill" style="color:#9ca3af;">
         <span>🌤️ Clima: <b>Estável</b></span>
-        <span style="font-weight:400; font-size:0.74rem;">— 8 combinações elementais alteram o clima global</span>
+        <span style="font-weight:400; font-size:0.71rem;">— Combine elementos em sequência p/ Clima</span>
       </div>
     `;
   }
@@ -431,7 +472,7 @@ export class ArenaController {
       const isTargetable = Boolean(this.selectedAttackerUid && isPlayerTurn);
 
       const cardEl = createCardElement(card, {
-        width: 122,
+        width: 108,
         instance: c,
         effectiveAtk: effAtk,
         extraClasses: isTargetable ? ['targetable'] : [],
@@ -471,7 +512,7 @@ export class ArenaController {
       else if (ready) classes.push('can-attack');
 
       const cardEl = createCardElement(card, {
-        width: 122,
+        width: 108,
         instance: c,
         effectiveAtk: effAtk,
         extraClasses: classes,
@@ -524,7 +565,7 @@ export class ArenaController {
 
     const hand = this.engine.state.sides.player.hand;
     if (hand.length === 0) {
-      handEl.innerHTML = `<div style="margin:auto; color:#6b7280; font-size:0.86rem;">Sua mão está vazia.</div>`;
+      handEl.innerHTML = `<div style="margin:auto; color:#6b7280; font-size:0.82rem;">Sua mão está vazia.</div>`;
       return;
     }
 
@@ -550,7 +591,7 @@ export class ArenaController {
       wrap.className = 'hand-card-wrap';
 
       const cardEl = createCardElement(card, {
-        width: 130,
+        width: 112,
         effectiveCost: effCost,
         extraClasses: classes,
         onInspect: (cd) => openCardInspectModal(cd),
@@ -558,11 +599,8 @@ export class ArenaController {
           if (!isPlayerTurn) return;
           if (this.mulliganMode) {
             sound.playClick();
-            if (this.mulliganSelected.has(item.uid)) {
-              this.mulliganSelected.delete(item.uid);
-            } else if (this.mulliganSelected.size < 2) {
-              this.mulliganSelected.add(item.uid);
-            }
+            if (this.mulliganSelected.has(item.uid)) this.mulliganSelected.delete(item.uid);
+            else if (this.mulliganSelected.size < 2) this.mulliganSelected.add(item.uid);
             this.render();
             return;
           }
@@ -595,6 +633,28 @@ export class ArenaController {
         const card = CARDS_DB[btn.dataset.inspectPerm];
         if (card) openCardInspectModal(card);
       });
+    });
+
+    document.querySelectorAll('[data-reftab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        sound.playClick();
+        this.sideRefTab = btn.dataset.reftab;
+        this.render();
+      });
+    });
+
+    document.getElementById('btn-toggle-convergence')?.addEventListener('click', () => {
+      sound.playClick();
+      this.convergenceEnabled = !this.convergenceEnabled;
+      setConvergenceEnabled(this.convergenceEnabled);
+      if (this.engine) this.engine.convergenceEnabled = this.convergenceEnabled;
+      this.showToast(
+        this.convergenceEnabled
+          ? `✨ Convergência ATIVADA (${CONVERGENCE_THRESHOLD}+ Quanta por 2 turnos)`
+          : '✨ Convergência DESATIVADA (apenas HP / Exaustão)',
+        'info'
+      );
+      this.render();
     });
 
     document.getElementById('btn-mulligan-toggle')?.addEventListener('click', () => {
